@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+venv/
+.venv/
+env/
+ENV/
+
+# Environment variables / secrets
+.env
+.env.*
+!.env.example
+
+# Firebase credentials - NEVER commit these
+firebase-credentials.json
+*-firebase-adminsdk-*.json
+
+# Local database / instance data
+instance/
+
+# Uploaded/generated files
+static/uploads/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Temporary scratch folder
+scratch/
+
+# Generated runtime certificates
+wincerts.pem
+
