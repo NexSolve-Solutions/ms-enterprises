@@ -16,45 +16,70 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    // Mobile Collapsible Category Menu Accordion
+    // Desktop and Mobile Click-to-Open Category Menu
     const categoriesMenuToggle = document.getElementById('categoriesMenuToggle');
     if (categoriesMenuToggle) {
         categoriesMenuToggle.addEventListener('click', function (e) {
-            if (window.innerWidth <= 991) {
-                e.preventDefault();
-                const dropdown = this.closest('.nav-link-dropdown');
-                if (dropdown) {
-                    dropdown.classList.toggle('active');
-                }
+            e.preventDefault();
+            e.stopPropagation(); // Prevent document click from immediately closing it
+            const dropdown = this.closest('.nav-link-dropdown');
+            if (dropdown) {
+                dropdown.classList.toggle('active');
+            }
+        });
+        
+        // Close menu when clicking outside
+        document.addEventListener('click', function(e) {
+            const dropdown = document.querySelector('.nav-link-dropdown.active');
+            if (dropdown && !dropdown.contains(e.target)) {
+                dropdown.classList.remove('active');
             }
         });
     }
 
-    // Mega Dropdown Category Menu Hover Switcher
+    // Mega Dropdown Category Menu Tab Switcher
     const tabItems = document.querySelectorAll('.mega-menu-tab-item');
-    tabItems.forEach(item => {
-        item.addEventListener('mouseenter', function() {
-            // Remove active from all tabs in this menu
-            const parentList = this.closest('.mega-menu-tabs');
-            if (parentList) {
-                parentList.querySelectorAll('.mega-menu-tab-item').forEach(tab => tab.classList.remove('active'));
-            }
-            this.classList.add('active');
+    if (tabItems.length > 0) {
+        tabItems.forEach(item => {
+            const handleTabSwitch = function(e) {
+                if (e.type === 'click') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+                
+                // Remove active from all tabs in this menu
+                const parentList = this.closest('.mega-menu-tabs');
+                if (parentList) {
+                    parentList.querySelectorAll('.mega-menu-tab-item').forEach(tab => tab.classList.remove('active'));
+                }
+                this.classList.add('active');
 
-            // Hide all panels
-            const container = this.closest('.mega-menu-tabs-container');
-            if (container) {
-                const panelsContainer = container.querySelector('.mega-menu-panels');
-                if (panelsContainer) {
-                    panelsContainer.querySelectorAll('.mega-menu-panel').forEach(panel => panel.classList.remove('active'));
-                    const targetPanel = panelsContainer.querySelector('#' + this.dataset.tab);
-                    if (targetPanel) {
-                        targetPanel.classList.add('active');
+                // Hide all panels
+                const container = this.closest('.mega-menu-tabs-container');
+                if (container) {
+                    const panelsContainer = container.querySelector('.mega-menu-panels');
+                    if (panelsContainer) {
+                        panelsContainer.querySelectorAll('.mega-menu-panel').forEach(panel => panel.classList.remove('active'));
+                        
+                        // Show target panel
+                        const targetId = this.getAttribute('data-tab');
+                        const targetPanel = panelsContainer.querySelector('#' + targetId);
+                        if (targetPanel) {
+                            targetPanel.classList.add('active');
+                        }
                     }
                 }
-            }
+            };
+            
+            item.addEventListener('mouseenter', function(e) {
+                if (window.innerWidth > 991) {
+                    handleTabSwitch.call(this, e);
+                }
+            });
+            
+            item.addEventListener('click', handleTabSwitch);
         });
-    });
+    }
 
     // 3. Hero Slider Carousel
     const heroSlider = document.getElementById('heroSlider');
@@ -334,7 +359,7 @@ document.addEventListener("DOMContentLoaded", function () {
                                 : `₹${item.price.toLocaleString('en-IN')}`;
 
                             div.innerHTML = `
-                                <img src="${item.image_url}" class="autocomplete-img" alt="${item.name}">
+                                <img src="${item.image_url}" class="autocomplete-img" alt="${item.name}" onerror="this.onerror=null;this.src='/static/uploads/products/prod_generic_1.webp';">
                                 <div class="autocomplete-info">
                                     <div class="autocomplete-name">${item.name}</div>
                                     <div class="autocomplete-price">${priceText}</div>
@@ -811,7 +836,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         ${badgeHtml}
                     </div>
                     <a href="/product/${prod.slug}" class="product-card-img-wrapper">
-                        <img src="${prod.image_url}" alt="${prod.name}" loading="lazy">
+                        <img src="${prod.image_url}" alt="${prod.name}" loading="lazy" onerror="this.onerror=null;this.src='/static/uploads/products/prod_generic_1.webp';">
                     </a>
                     <div class="product-card-body">
                         <span class="product-card-category">${prod.category_name}</span>

@@ -3,6 +3,12 @@ import threading
 from datetime import datetime
 import certifi
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 def configure_grpc_ssl():
     import ssl
     pem_certs = ""
@@ -53,7 +59,7 @@ if not firebase_admin._apps:
     cred = credentials.Certificate(CRED_PATH)
     firebase_admin.initialize_app(cred)
 
-db = firestore.client()
+from supabase_db import db
 
 def clean_id(doc_id):
     try:
@@ -63,114 +69,189 @@ def clean_id(doc_id):
         pass
     return doc_id
 
-def force_reload_cache():
-    """Reads all collections from Firestore and updates the server-side memory cache."""
-    global _cache
-    with _cache_lock:
-        print("[Firebase Cache] Reloading all Firestore collections into memory...")
+DEFAULT_SETTINGS = {
+    'about_mission': 'Our mission is to provide premium quality furniture.',
+    'about_story': 'MS Furniture Gallery was founded with a vision to deliver premium quality furniture and exceptional design services.',
+    'about_vision': 'To become a household name in premium luxury furniture.',
+    'cart_enabled': True,
+    'cart_min_value': 0.0,
+    'contact_address': 'Plot No 12, Main Road, City',
+    'contact_email': 'contact@msfurniture.com',
+    'contact_phone': '+91 96766 67998',
+    'countdown_enabled': False,
+    'countdown_end_date': '',
+    'facebook_url': '',
+    'google_map_link': '',
+    'instagram_url': '',
+    'seo_meta_description': 'MS Furniture Gallery - Your Style, Your Space, Your Furniture.',
+    'seo_meta_title': 'MS Furniture Gallery',
+    'show_facebook': False,
+    'show_instagram': False,
+    'show_youtube': False,
+    'upi_id': 'eazypay.U6HA1OJR9HU2RUR@icici',
+    'whatsapp_cart_prefix': 'Hello MS Furniture, I would like to order:',
+    'whatsapp_number': '919676667998',
+    'whatsapp_wishlist_prefix': 'Hello MS Furniture, here is my wishlist:',
+    'wishlist_enabled': True,
+    'working_hours': '9:00 AM - 9:00 PM',
+    'youtube_url': ''
+}
+
+def load_from_sqlite():
+    """Loads all data from local SQLite database (instance/catalogue.db) into memory cache."""
+    import sqlite3
+    db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'instance', 'catalogue.db')
+    if not os.path.exists(db_path):
+        print(f"[SQLite Fallback] Database file not found at {db_path}!")
+        return {}
         
-        # 1. Settings (Global configuration)
-        settings_ref = db.collection('settings').document('global').get()
-        settings = settings_ref.to_dict() if settings_ref.exists else {}
+    print("[SQLite Fallback] Loading catalogue data from local SQLite database...")
+    try:
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
         
+        # 1. Settings
+        settings = {}
+        cursor.execute("SELECT * FROM settings LIMIT 1")
+        settings_row = cursor.fetchone()
+        if settings_row:
+            settings = dict(settings_row)
+            settings.pop('id', None)
+            
         # 2. Categories
         categories = []
-        for doc in db.collection('categories').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM categories")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             categories.append(d)
-        # Sort categories by display_order
         categories.sort(key=lambda x: x.get('display_order', 0))
             
         # 3. Subcategories
         subcategories = []
-        for doc in db.collection('subcategories').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM subcategories")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             subcategories.append(d)
-        # Sort subcategories by display_order
         subcategories.sort(key=lambda x: x.get('display_order', 0))
             
-        # 4. Products (including denormalized nested images and variants lists)
+        # 4. Products
         products = []
-        for doc in db.collection('products').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM products")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             d['wishlist_count'] = d.get('wishlist_count', 0)
             d['cart_count'] = d.get('cart_count', 0)
             
-            # Dealer Portal defaults
-            d['dealer_prices'] = d.get('dealer_prices', {'default': 0.0})
-            if not isinstance(d['dealer_prices'], dict):
-                d['dealer_prices'] = {'default': 0.0}
-            if 'default' not in d['dealer_prices']:
-                d['dealer_prices']['default'] = 0.0
+            try:
+                d['specifications'] = json.loads(d['specifications']) if d.get('specifications') else {}
+            except Exception:
+                d['specifications'] = {}
+            try:
+                d['features'] = json.loads(d['features']) if d.get('features') else []
+            except Exception:
+                d['features'] = []
+                
+            specs = d.get('specifications', {})
+            if isinstance(specs, str):
+                try:
+                    specs = json.loads(specs)
+                    d['specifications'] = specs
+                except:
+                    pass
+            
+            w_price = 0.0
+            if isinstance(specs, dict) and '_wholesale_price' in specs:
+                try:
+                    w_price = float(specs.pop('_wholesale_price'))
+                except:
+                    pass
+
+            d['dealer_prices'] = {'default': w_price}
+            d['wholesale_price'] = w_price
+
             d['dealer_status'] = d.get('dealer_status', 'visible')
 
-            # Format datetime to iso format string for stability
             if 'created_at' in d and hasattr(d['created_at'], 'isoformat'):
                 d['created_at'] = d['created_at'].isoformat()
+                
+            p_cursor = conn.cursor()
+            p_cursor.execute("SELECT image_url FROM product_images WHERE product_id = ? ORDER BY display_order", (d['id'],))
+            d['images'] = [r[0] for r in p_cursor.fetchall()]
+            if not d['images']:
+                d['images'] = ['/static/uploads/products/prod_generic_1.webp']
+                
             products.append(d)
             
-        # Sort products by display_order, then by created_at desc
         products.sort(key=lambda x: (x.get('display_order', 0), x.get('created_at', '')), reverse=True)
             
         # 5. Hero Banners
         hero_banners = []
-        for doc in db.collection('hero_banners').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM hero_banners")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             hero_banners.append(d)
         hero_banners.sort(key=lambda x: x.get('display_order', 0))
             
         # 6. Offer Banners
         offer_banners = []
-        for doc in db.collection('offer_banners').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM offer_banners")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             offer_banners.append(d)
         offer_banners.sort(key=lambda x: x.get('display_order', 0))
             
         # 7. Trust Badges
         trust_badges = []
-        for doc in db.collection('trust_badges').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM trust_badges")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             trust_badges.append(d)
         trust_badges.sort(key=lambda x: x.get('display_order', 0))
             
         # 8. Testimonials
         testimonials = []
-        for doc in db.collection('testimonials').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM testimonials")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             testimonials.append(d)
         testimonials.sort(key=lambda x: x.get('display_order', 0))
             
         # 9. Video Testimonials
         video_testimonials = []
-        for doc in db.collection('video_testimonials').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM video_testimonials")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             video_testimonials.append(d)
         video_testimonials.sort(key=lambda x: x.get('display_order', 0))
 
         # 10. Category Hero Banners
         category_hero_banners = []
-        for doc in db.collection('category_hero_banners').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM category_hero_banners")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             category_hero_banners.append(d)
 
         # 11. Category Offer Banners
         category_offer_banners = []
-        for doc in db.collection('category_offer_banners').stream():
-            d = doc.to_dict()
-            d['id'] = clean_id(doc.id)
+        cursor.execute("SELECT * FROM category_offer_banners")
+        for row in cursor.fetchall():
+            d = dict(row)
+            d['id'] = clean_id(d['id'])
             category_offer_banners.append(d)
             
-        # Save into global cache
-        _cache = {
+        conn.close()
+        print(f"[SQLite Fallback] Successfully loaded {len(products)} products, {len(categories)} categories from SQLite.")
+        return {
             'settings': settings,
             'categories': categories,
             'subcategories': subcategories,
@@ -183,7 +264,196 @@ def force_reload_cache():
             'category_hero_banners': category_hero_banners,
             'category_offer_banners': category_offer_banners
         }
-        print(f"[Firebase Cache] Successfully loaded {len(products)} products, {len(categories)} categories, and settings.")
+    except Exception as e:
+        print(f"[SQLite Fallback] Error reading SQLite database: {e}")
+        return {}
+
+def force_reload_cache():
+    """Reads all collections from primary database (Supabase PostgreSQL via adapter) into memory cache,
+    and falls back to SQLite only if Supabase data is unavailable or empty."""
+    global _cache
+    with _cache_lock:
+        print("[Database Cache] Loading catalogue from primary Supabase PostgreSQL database...")
+        
+        # 1. Settings (Global configuration)
+        settings = {}
+        try:
+            settings_ref = db.collection('settings').document('global').get()
+            settings = settings_ref.to_dict() if settings_ref.exists else {}
+        except Exception as e:
+            print(f"[Firebase Cache] Settings load error: {e}")
+            
+        # 2. Categories
+        categories = []
+        try:
+            for doc in db.collection('categories').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                categories.append(d)
+            categories.sort(key=lambda x: x.get('display_order', 0))
+        except Exception as e:
+            print(f"[Firebase Cache] Categories load error: {e}")
+            
+        # 3. Subcategories
+        subcategories = []
+        try:
+            for doc in db.collection('subcategories').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                subcategories.append(d)
+            subcategories.sort(key=lambda x: x.get('display_order', 0))
+        except Exception as e:
+            print(f"[Firebase Cache] Subcategories load error: {e}")
+            
+        # 4. Products
+        products = []
+        try:
+            for doc in db.collection('products').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                d['wishlist_count'] = d.get('wishlist_count', 0)
+                d['cart_count'] = d.get('cart_count', 0)
+                
+                specs = d.get('specifications', {})
+                if isinstance(specs, str):
+                    try:
+                        specs = json.loads(specs)
+                        d['specifications'] = specs
+                    except:
+                        pass
+                
+                w_price = 0.0
+                if isinstance(specs, dict) and '_wholesale_price' in specs:
+                    try:
+                        w_price = float(specs.pop('_wholesale_price'))
+                    except:
+                        pass
+
+                d['dealer_prices'] = {'default': w_price}
+                d['wholesale_price'] = w_price
+
+                d['dealer_status'] = d.get('dealer_status', 'visible')
+
+                if 'created_at' in d and hasattr(d['created_at'], 'isoformat'):
+                    d['created_at'] = d['created_at'].isoformat()
+                products.append(d)
+            products.sort(key=lambda x: (x.get('display_order', 0), x.get('created_at', '')), reverse=True)
+        except Exception as e:
+            print(f"[Firebase Cache] Products load error: {e}")
+            
+        # 5. Hero Banners
+        hero_banners = []
+        try:
+            for doc in db.collection('hero_banners').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                hero_banners.append(d)
+            hero_banners.sort(key=lambda x: x.get('display_order', 0))
+        except Exception as e:
+            print(f"[Firebase Cache] Hero banners load error: {e}")
+            
+        # 6. Offer Banners
+        offer_banners = []
+        try:
+            for doc in db.collection('offer_banners').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                offer_banners.append(d)
+            offer_banners.sort(key=lambda x: x.get('display_order', 0))
+        except Exception as e:
+            print(f"[Firebase Cache] Offer banners load error: {e}")
+            
+        # 7. Trust Badges
+        trust_badges = []
+        try:
+            for doc in db.collection('trust_badges').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                trust_badges.append(d)
+            trust_badges.sort(key=lambda x: x.get('display_order', 0))
+        except Exception as e:
+            print(f"[Firebase Cache] Trust badges load error: {e}")
+            
+        # 8. Testimonials
+        testimonials = []
+        try:
+            for doc in db.collection('testimonials').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                testimonials.append(d)
+            testimonials.sort(key=lambda x: x.get('display_order', 0))
+        except Exception as e:
+            print(f"[Firebase Cache] Testimonials load error: {e}")
+            
+        # 9. Video Testimonials
+        video_testimonials = []
+        try:
+            for doc in db.collection('video_testimonials').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                video_testimonials.append(d)
+            video_testimonials.sort(key=lambda x: x.get('display_order', 0))
+        except Exception as e:
+            print(f"[Firebase Cache] Video testimonials load error: {e}")
+
+        # 10. Category Hero Banners
+        category_hero_banners = []
+        try:
+            for doc in db.collection('category_hero_banners').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                category_hero_banners.append(d)
+        except Exception as e:
+            print(f"[Firebase Cache] Category hero banners load error: {e}")
+
+        # 11. Category Offer Banners
+        category_offer_banners = []
+        try:
+            for doc in db.collection('category_offer_banners').stream():
+                d = doc.to_dict()
+                d['id'] = clean_id(doc.id)
+                category_offer_banners.append(d)
+        except Exception as e:
+            print(f"[Firebase Cache] Category offer banners load error: {e}")
+            
+        # Check if the Firestore load was successful and returned data.
+        # If it returned 0 products or 0 categories, or if there was a load error,
+        # fall back to local SQLite database!
+        if not products or not categories:
+            print("[Firebase Cache] Firestore products/categories cache is empty (likely 429 Quota Exceeded). Falling back to local SQLite database...")
+            sqlite_cache = load_from_sqlite()
+            if sqlite_cache:
+                _cache = sqlite_cache
+                print("[Firebase Cache] Fallback successful. Loaded from SQLite.")
+            else:
+                _cache = {
+                    'settings': settings,
+                    'categories': categories,
+                    'subcategories': subcategories,
+                    'products': products,
+                    'hero_banners': hero_banners,
+                    'offer_banners': offer_banners,
+                    'trust_badges': trust_badges,
+                    'testimonials': testimonials,
+                    'video_testimonials': video_testimonials,
+                    'category_hero_banners': category_hero_banners,
+                    'category_offer_banners': category_offer_banners
+                }
+        else:
+            _cache = {
+                'settings': settings,
+                'categories': categories,
+                'subcategories': subcategories,
+                'products': products,
+                'hero_banners': hero_banners,
+                'offer_banners': offer_banners,
+                'trust_badges': trust_badges,
+                'testimonials': testimonials,
+                'video_testimonials': video_testimonials,
+                'category_hero_banners': category_hero_banners,
+                'category_offer_banners': category_offer_banners
+            }
+        print(f"[Firebase Cache] Successfully loaded {len(_cache.get('products', []))} products, {len(_cache.get('categories', []))} categories, and settings.")
 
 _last_check_time = None
 
@@ -196,7 +466,7 @@ def check_and_sync_cache():
         return
     _last_check_time = now
     try:
-        update_ref = db.collection('catalogue_updates').document('global').get()
+        update_ref = db.collection('catalogue_updates').document('1').get()
         if update_ref.exists:
             remote_time = update_ref.to_dict().get('last_updated')
             if remote_time:
@@ -217,15 +487,28 @@ def get_cache(key):
     return _cache.get(key, [])
 
 def get_settings():
-    """Safely retrieves global settings dict."""
+    """Safely retrieves global settings dict with defaults for all keys."""
     check_and_sync_cache()
-    return _cache.get('settings', {})
+    # Merge loaded settings on top of default settings
+    merged = dict(DEFAULT_SETTINGS)
+    loaded = _cache.get('settings', {})
+    if loaded:
+        merged.update(loaded)
+    return merged
+
+def get_last_update_time():
+    """Returns the cached last update timestamp, updating it if expired."""
+    try:
+        check_and_sync_cache()
+    except Exception:
+        pass
+    return _last_update_check or ""
 
 def touch_catalogue_update():
     """Modifies the firestore last_updated timestamp to alert all server cache instances and clients."""
     try:
         now = datetime.utcnow().isoformat()
-        db.collection('catalogue_updates').document('global').set({
+        db.collection('catalogue_updates').document('1').set({
             'last_updated': now
         })
         global _last_update_check
@@ -276,11 +559,24 @@ def start_products_listener():
                 d['cart_count'] = d.get('cart_count', 0)
                 
                 # B2B tier prices
-                d['dealer_prices'] = d.get('dealer_prices', {'default': 0.0})
-                if not isinstance(d['dealer_prices'], dict):
-                    d['dealer_prices'] = {'default': 0.0}
-                if 'default' not in d['dealer_prices']:
-                    d['dealer_prices']['default'] = 0.0
+                specs = d.get('specifications', {})
+                if isinstance(specs, str):
+                    try:
+                        specs = json.loads(specs)
+                        d['specifications'] = specs
+                    except:
+                        pass
+                
+                w_price = 0.0
+                if isinstance(specs, dict) and '_wholesale_price' in specs:
+                    try:
+                        w_price = float(specs.pop('_wholesale_price'))
+                    except:
+                        pass
+
+                d['dealer_prices'] = {'default': w_price}
+                d['wholesale_price'] = w_price
+
                 d['dealer_status'] = d.get('dealer_status', 'visible')
 
                 if 'created_at' in d and hasattr(d['created_at'], 'isoformat'):
@@ -290,8 +586,8 @@ def start_products_listener():
                 products.append(d)
                 
             # Sort products
-            products.sort(key=lambda x: (x.get('display_order', 0), x.get('created_at', '')), reverse=True)
-            _cache['products'] = products
+            if products or not _cache.get('products'):
+                _cache['products'] = products
             
         print("[Firebase Listener] In-memory products cache updated from snapshot.")
         product_announcer.announce("update")

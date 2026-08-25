@@ -118,8 +118,8 @@
                     Scan and Pay with any UPI app
                 </div>
                 <!-- QR Code Body -->
-                <div style="padding: 20px; background: #ffffff; display: flex; justify-content: center; align-items: center;">
-                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=300x300&data={{ upi_uri|urlencode }}" alt="UPI QR Code" style="width: 200px; height: 200px; display: block; border-radius: 4px;">
+                <div style="padding: 20px; background: #ffffff; display: flex; justify-content: center; align-items: center;" id="qrContainer">
+                    <canvas id="upiQrCanvas" style="width: 200px; height: 200px; display: block;"></canvas>
                 </div>
                 <!-- VPA Text -->
                 <div style="font-family: monospace; font-size: 11px; color: #64748b; padding-bottom: 15px; word-break: break-all; font-weight: 600; padding-left: 10px; padding-right: 10px;">
@@ -149,12 +149,61 @@
                 </ol>
             </div>
             
-            <a href="https://wa.me/{{ settings.whatsapp_number|replace(' ', '')|replace('+', '') }}?text=Hello%20MS%20Furniture%20Gallery,%20I%20have%20completed%20the%20payment%20of%20INR%20{{ order.total_value }}%20for%20Order%20ID:%20{{ order_id }}.%20Here%20is%20the%20screenshot:" target="_blank" class="btn btn-whatsapp" style="width: 100%; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 15px; padding: 14px; box-sizing: border-box; background: var(--whatsapp-green); color: white; border-radius: 6px; font-weight: 700; text-decoration: none; transition: opacity 0.2s;">
-                <i data-lucide="message-square" style="width: 20px; height: 20px; fill: white;"></i> Send Screenshot via WhatsApp
+            <a href="https://wa.me/{{ settings.whatsapp_number|replace(' ', '')|replace('+', '') }}?text=Hello%20MS%20Furniture%20Gallery,%20I%20have%20completed%20the%20payment%20of%20INR%20{{ order.total_value }}%20for%20Order%20ID:%20{{ order_id }}.%20Here%20is%20the%20screenshot:" target="_blank" class="btn btn-whatsapp whatsapp-share-btn" style="width: 100%; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 15px; padding: 14px; box-sizing: border-box; background: var(--whatsapp-green); color: white; border-radius: 6px; font-weight: 700; text-decoration: none; transition: background-color 0.2s, transform 0.1s;">
+                <i data-lucide="message-square" style="width: 20px; height: 20px; fill: white;"></i> Share Screenshot via WhatsApp
             </a>
         </div>
         
         <a href="/" class="btn-continue-shopping">Back to Catalog</a>
     </div>
 </div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
+<script>
+    document.addEventListener("DOMContentLoaded", function() {
+        var upiData = "{{ upi_uri }}";
+        var canvas = document.getElementById('upiQrCanvas');
+        var container = document.getElementById('qrContainer');
+        
+        if (typeof QRious !== 'undefined') {
+            try {
+                var qr = new QRious({
+                    element: canvas,
+                    value: upiData,
+                    size: 300,
+                    level: 'H'
+                });
+            } catch (e) {
+                console.error("QRious generation failed, falling back to image:", e);
+                useImageFallback();
+            }
+        } else {
+            console.warn("QRious library not loaded, using image fallback.");
+            useImageFallback();
+        }
+        
+        function useImageFallback() {
+            canvas.style.display = 'none';
+            var img = document.createElement('img');
+            img.src = "https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=" + encodeURIComponent(upiData);
+            img.alt = "UPI QR Code";
+            img.style.width = "200px";
+            img.style.height = "200px";
+            img.style.display = "block";
+            img.style.borderRadius = "4px";
+            container.appendChild(img);
+        }
+        
+        // Add subtle hover transition to share button
+        var btn = document.querySelector('.whatsapp-share-btn');
+        if (btn) {
+            btn.addEventListener('mouseenter', function() {
+                btn.style.backgroundColor = '#1ebe57';
+            });
+            btn.addEventListener('mouseleave', function() {
+                btn.style.backgroundColor = 'var(--whatsapp-green)';
+            });
+        }
+    });
+</script>
 {% endblock %}

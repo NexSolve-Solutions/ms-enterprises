@@ -37,7 +37,7 @@ def seed():
     default_pw_hash = generate_password_hash("MSEnterprises2026")
     cursor.execute("""
     INSERT INTO settings (id, whatsapp_number, contact_email, contact_phone, contact_address, working_hours, google_map_link, instagram_url, facebook_url, youtube_url, admin_password_hash, about_story, about_mission, about_vision, seo_meta_title, seo_meta_description)
-    VALUES (1, '+91 96766 67998', 'sales@msenterprises.com', '+91 96766 67998', 'MS Enterprises\nMain Road, Beside TSR Function Hall,\nMannuru, Rajampet,\nAndhra Pradesh – 516126', '10:00 AM - 08:30 PM (Mon-Sun)', 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3844.8239088619623!2d79.16010537484433!3d14.19502759006059!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bb2b2ba119cbf41%3A0xf7de7a0e3f169f4c!2sTSR%20Kalyanamandapam!5e0!3m2!1sen!2sin!4v1700000000000', 'https://www.instagram.com/msenterprises.rjp?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw==', 'https://facebook.com/msenterprises', 'https://youtube.com/msenterprises', ?, 
+    VALUES (1, '+91 96766 67998', 'msfurnitureglry@gmail.com', '+91 96766 67998', 'MS Enterprises\nMain Road, Beside TSR Function Hall,\nMannuru, Rajampet,\nAndhra Pradesh – 516126', '10:00 AM - 08:30 PM (Mon-Sun)', 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3844.8239088619623!2d79.16010537484433!3d14.19502759006059!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bb2b2ba119cbf41%3A0xf7de7a0e3f169f4c!2sTSR%20Kalyanamandapam!5e0!3m2!1sen!2sin!4v1700000000000', 'https://www.instagram.com/msenterprises.rjp?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw==', 'https://facebook.com/msenterprises', 'https://youtube.com/msenterprises', ?, 
     'MS Enterprises has been the pioneer of luxury home styling since 2012. We bring curated luxury furniture from across the globe directly to your home at unbeatable prices. From solid wood classics to contemporary modular marvels, we design and source our catalogs with an eye for exceptional quality and comfort.',
     'To offer high-end, premium quality furniture solutions that elevate Indian homes, making international standards accessible without custom duties or complex import pipelines.',
     'To build India''s most trusted and direct-to-customer furniture and home lifestyle catalog brand, powered by instant WhatsApp communication.',
@@ -368,7 +368,7 @@ def seed():
         prod_id = cursor.lastrowid
         
         # Single image for bulk products to save space
-        cursor.execute("INSERT INTO product_images (product_id, image_url, display_order) VALUES (?, ?, 0)", (prod_id, f"/static/uploads/prod_generic_{random.randint(1, 4)}.webp"))
+        cursor.execute("INSERT INTO product_images (product_id, image_url, display_order) VALUES (?, ?, 0)", (prod_id, f"/static/uploads/products/prod_generic_{random.randint(1, 4)}.webp"))
         
         product_count += 1
         bulk_product_idx += 1

@@ -1401,11 +1401,14 @@ document.addEventListener("DOMContentLoaded", function () {
                             <td style="padding:12px;">${statusBadge}</td>
                             <td style="padding:12px; text-align:right;">
                                 <select onchange="updateDealerOrderStatus('${o.id}', 'order_status', this.value)" style="padding:4px; font-size:12px; border-radius:4px; border:1px solid var(--border-color); margin-right:5px; cursor:pointer;">
-                                    <option value="pending" ${o.order_status === 'pending' ? 'selected' : ''}>Pending</option>
-                                    <option value="processing" ${o.order_status === 'processing' ? 'selected' : ''}>Processing</option>
-                                    <option value="shipped" ${o.order_status === 'shipped' ? 'selected' : ''}>Shipped</option>
-                                    <option value="delivered" ${o.order_status === 'delivered' ? 'selected' : ''}>Delivered</option>
-                                    <option value="cancelled" ${o.order_status === 'cancelled' ? 'selected' : ''}>Cancelled</option>
+                                    <option value="Initiated" ${o.order_status === 'Initiated' ? 'selected' : ''}>Initiated</option>
+                                    <option value="Pending" ${o.order_status === 'Pending' ? 'selected' : ''}>Pending</option>
+                                    <option value="Confirmed" ${o.order_status === 'Confirmed' ? 'selected' : ''}>Confirmed</option>
+                                    <option value="Processing" ${o.order_status === 'Processing' ? 'selected' : ''}>Processing</option>
+                                    <option value="Shipped" ${o.order_status === 'Shipped' ? 'selected' : ''}>Shipped</option>
+                                    <option value="Delivered" ${o.order_status === 'Delivered' ? 'selected' : ''}>Delivered</option>
+                                    <option value="Cancelled" ${o.order_status === 'Cancelled' ? 'selected' : ''}>Cancelled</option>
+                                    <option value="Completed" ${o.order_status === 'Completed' ? 'selected' : ''}>Completed</option>
                                 </select>
                                 <select onchange="updateDealerOrderStatus('${o.id}', 'payment_status', this.value)" style="padding:4px; font-size:12px; border-radius:4px; border:1px solid var(--border-color); cursor:pointer;">
                                     <option value="unpaid" ${o.payment_status === 'unpaid' ? 'selected' : ''}>Unpaid</option>
@@ -1475,7 +1478,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     }
                     
                     // Create status select options
-                    const statuses = ["Pending Payment", "Payment Confirmed", "Processing", "Shipped", "Delivered", "Cancelled"];
+                    const statuses = ["Initiated", "Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled", "Completed"];
                     let optionsHtml = "";
                     statuses.forEach(status => {
                         optionsHtml += `<option value="${status}" ${order.order_status === status ? 'selected' : ''}>${status}</option>`;

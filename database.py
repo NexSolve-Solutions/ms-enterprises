@@ -21,7 +21,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS settings (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         whatsapp_number TEXT DEFAULT '+91 96766 67998',
-        contact_email TEXT DEFAULT 'info@msenterprises.com',
+        contact_email TEXT DEFAULT 'msfurnitureglry@gmail.com',
         contact_phone TEXT DEFAULT '+91 96766 67998',
         contact_address TEXT DEFAULT 'MS Furniture Gallery, Main Road, Beside TSR Function Hall, Mannuru, Rajampet, Andhra Pradesh – 516126',
         working_hours TEXT DEFAULT '10:00 AM - 08:30 PM (Mon-Sun)',
@@ -256,6 +256,77 @@ def init_db():
         viewed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE CASCADE,
         UNIQUE(session_id, product_id) ON CONFLICT REPLACE
+    );
+    """)
+
+    # Dealers table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS dealers (
+        id TEXT PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        business_name TEXT,
+        dealer_name TEXT,
+        mobile_number TEXT,
+        status TEXT DEFAULT 'pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+
+    # B2C Orders table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS orders (
+        id TEXT PRIMARY KEY,
+        session_id TEXT,
+        mobile_number TEXT,
+        total_value REAL,
+        status TEXT DEFAULT 'pending',
+        payment_method TEXT,
+        items_json TEXT,
+        customer_name TEXT,
+        shipping_address TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+
+    # B2B Dealer Orders table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS dealer_orders (
+        id TEXT PRIMARY KEY,
+        dealer_id TEXT,
+        business_name TEXT,
+        total_value REAL,
+        status TEXT DEFAULT 'pending',
+        items_json TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (dealer_id) REFERENCES dealers (id) ON DELETE SET NULL
+    );
+    """)
+
+    # Dealer Activities table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS dealer_activities (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        dealer_id TEXT,
+        dealer_name TEXT,
+        business_name TEXT,
+        action TEXT,
+        details TEXT,
+        device TEXT,
+        ip_address TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+
+    # Bulk Enquiries table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS bulk_enquiries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT,
+        email TEXT,
+        phone TEXT,
+        message TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
     """)
 

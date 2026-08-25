@@ -7,12 +7,18 @@ from flask import Flask, render_template, request, redirect, url_for, flash, ses
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 # Import Firebase Data Layer (which configures the SSL Roots bundle automatically)
-from firebase_db import db, get_cache, get_settings, touch_catalogue_update
+from firebase_db import db, get_cache, get_settings, touch_catalogue_update, get_last_update_time
 from firebase_admin import firestore
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY")
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or os.environ.get("SECRET_KEY") or "dev_fallback_secret_key_ms_furniture_gallery_2026"
 from datetime import timedelta
 app.permanent_session_lifetime = timedelta(days=365)
 app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'uploads')
@@ -280,7 +286,7 @@ def index():
         enriched = []
         for p in prods:
             p_dict = dict(p)
-            p_dict['image_url'] = p_dict['images'][0] if p_dict.get('images') else '/static/uploads/prod_generic_1.webp'
+            p_dict['image_url'] = p_dict['images'][0] if p_dict.get('images') else '/static/uploads/products/prod_generic_1.webp'
             enriched.append(p_dict)
         return sanitize_products_by_role(enriched)
         
@@ -334,7 +340,7 @@ def products():
         categories_cache = get_cache('categories')
         for p in paginated_list:
             p_dict = dict(p)
-            p_dict['image_url'] = p_dict['images'][0] if p_dict.get('images') else '/static/uploads/prod_generic_1.webp'
+            p_dict['image_url'] = p_dict['images'][0] if p_dict.get('images') else '/static/uploads/products/prod_generic_1.webp'
             
             # Get category details
             cat = next((c for c in categories_cache if str(c['id']) == str(p_dict['category_id'])), None)
@@ -416,7 +422,7 @@ def product_details(slug):
     product['features_list'] = product.get('features') or []
     
     if not product.get('images'):
-        product['images'] = ['/static/uploads/prod_generic_1.webp']
+        product['images'] = ['/static/uploads/products/prod_generic_1.webp']
         
     # Format variants dictionary as template expects
     variants_dict = {}
@@ -435,7 +441,7 @@ def product_details(slug):
     for r in all_products:
         if r.get('category_id') == product['category_id'] and r['id'] != product['id'] and r.get('status') == 'active':
             r_dict = dict(r)
-            r_dict['image_url'] = r_dict['images'][0] if r_dict.get('images') else '/static/uploads/prod_generic_1.webp'
+            r_dict['image_url'] = r_dict['images'][0] if r_dict.get('images') else '/static/uploads/products/prod_generic_1.webp'
             related.append(r_dict)
             if len(related) >= 4:
                 break
@@ -595,7 +601,7 @@ def api_search():
                     'price': p['price'],
                     'offer_price': p['offer_price'],
                     'category_name': cat['name'] if cat else 'Uncategorized',
-                    'image_url': p['images'][0] if p.get('images') else '/static/uploads/prod_generic_1.webp'
+                    'image_url': p['images'][0] if p.get('images') else '/static/uploads/products/prod_generic_1.webp'
                 })
                 if len(results) >= 8:
                     break
@@ -689,6 +695,10 @@ def dealer_register():
 
 @app.route('/dealer/login', methods=['GET', 'POST'])
 def dealer_login():
+    session['user_role'] = 'dealer'
+    if session.get('dealer_logged_in'):
+        return redirect(url_for('dealer_portal'))
+
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
@@ -896,7 +906,7 @@ def api_dealer_submit_order():
         'email': session.get('dealer_email'),
         'products': ordered_products,
         'total_value': total_val,
-        'order_status': 'pending',
+        'order_status': 'Pending',
         'payment_status': 'unpaid',
         'created_at': datetime.utcnow()
     }
@@ -1135,14 +1145,32 @@ def api_admin_products():
             default_wholesale = float(data.get('wholesale_price') or 0.0)
             dealer_prices = {'default': default_wholesale}
 
+        specs = data.get('specifications', {})
+        if not isinstance(specs, dict):
+            specs = {}
+        if dealer_prices and 'default' in dealer_prices:
+            specs['_wholesale_price'] = float(dealer_prices['default'])
+
+        try:
+            cat_id_int = int(category_id)
+        except ValueError:
+            return jsonify({'success': False, 'message': 'Category must be a valid selection.'}), 400
+
+        try:
+            subcat_val = data.get('subcategory_id')
+            subcat_id_int = int(subcat_val) if subcat_val else None
+        except ValueError:
+            subcat_id_int = None
+
         now = datetime.utcnow()
         doc_ref = db.collection('products').document(p_id)
-        doc_ref.set({
-            'category_id': category_id,
-            'subcategory_id': str(data.get('subcategory_id')) if data.get('subcategory_id') else None,
-            'name': name,
-            'slug': slug,
-            'sku': str(data.get('sku') or '').strip() or f"MSE-{uuid.uuid4().hex[:8].upper()}",
+        try:
+            doc_ref.set({
+                'category_id': cat_id_int,
+                'subcategory_id': subcat_id_int,
+                'name': name,
+                'slug': slug,
+                'sku': str(data.get('sku') or '').strip() or f"MSE-{uuid.uuid4().hex[:8].upper()}",
             'short_description': str(data.get('short_description') or '').strip(),
             'description': str(data.get('description') or '').strip(),
             'price': price,
@@ -1153,7 +1181,7 @@ def api_admin_products():
             'is_new_arrival': 1 if data.get('is_new_arrival') else 0,
             'is_best_seller': 1 if data.get('is_best_seller') else 0,
             'is_premium': 1 if data.get('is_premium') else 0,
-            'specifications': data.get('specifications', {}),
+            'specifications': specs,
             'features': data.get('features', []),
             'images': data.get('images', []),
             'variants': data.get('variants', []),
@@ -1166,9 +1194,36 @@ def api_admin_products():
             'cart_count': 0,
             'dealer_prices': dealer_prices,
             'dealer_status': dealer_status
-        })
+            })
+        except Exception as e:
+            return jsonify({'success': False, 'message': f'Database Error: {str(e)}'}), 500
+            
+        try:
+            from supabase_db import supabase_client
+            for idx, img in enumerate(data.get('images', [])):
+                img_id = str(uuid.uuid4().int)[:8]
+                supabase_client.table('product_images').insert({
+                    'id': int(img_id),
+                    'product_id': int(p_id),
+                    'image_url': img,
+                    'display_order': idx
+                }).execute()
+            for idx, var in enumerate(data.get('variants', [])):
+                var_id = str(uuid.uuid4().int)[:8]
+                supabase_client.table('product_variants').insert({
+                    'id': int(var_id),
+                    'product_id': int(p_id),
+                    'variant_name': var.get('name', f'Variant {idx}'),
+                    'price_adjustment': float(var.get('price_adjustment', 0)),
+                    'stock': int(var.get('stock', 0))
+                }).execute()
+        except Exception as e:
+            print(f"Failed to add images/variants natively: {e}")
+            
         touch_catalogue_update()
-        return jsonify({'success': True, 'message': 'Product created successfully!'})
+        from firebase_db import product_announcer
+        product_announcer.announce('update')
+        return jsonify({'success': True, 'message': 'Product created successfully!', 'id': p_id})
         
     elif request.method == 'PUT':
         data = request.json or {}
@@ -1207,10 +1262,28 @@ def api_admin_products():
             default_wholesale = float(data.get('wholesale_price') or 0.0)
             dealer_prices = {'default': default_wholesale}
 
+        specs = data.get('specifications', {})
+        if not isinstance(specs, dict):
+            specs = {}
+        if dealer_prices and 'default' in dealer_prices:
+            specs['_wholesale_price'] = float(dealer_prices['default'])
+
+        try:
+            cat_id_int = int(category_id)
+        except ValueError:
+            return jsonify({'success': False, 'message': 'Category must be a valid selection.'}), 400
+
+        try:
+            subcat_val = data.get('subcategory_id')
+            subcat_id_int = int(subcat_val) if subcat_val else None
+        except ValueError:
+            subcat_id_int = None
+
         now = datetime.utcnow()
-        db.collection('products').document(p_id).update({
-            'category_id': category_id,
-            'subcategory_id': str(data.get('subcategory_id')) if data.get('subcategory_id') else None,
+        try:
+            db.collection('products').document(p_id).update({
+                'category_id': cat_id_int,
+                'subcategory_id': subcat_id_int,
             'name': name,
             'slug': slug,
             'sku': str(data.get('sku') or '').strip(),
@@ -1224,7 +1297,7 @@ def api_admin_products():
             'is_new_arrival': 1 if data.get('is_new_arrival') else 0,
             'is_best_seller': 1 if data.get('is_best_seller') else 0,
             'is_premium': 1 if data.get('is_premium') else 0,
-            'specifications': data.get('specifications', {}),
+            'specifications': specs,
             'features': data.get('features', []),
             'images': data.get('images', []),
             'variants': data.get('variants', []),
@@ -1233,8 +1306,37 @@ def api_admin_products():
             'updatedAt': now.isoformat(),
             'dealer_prices': dealer_prices,
             'dealer_status': dealer_status
-        })
+            })
+        except Exception as e:
+            return jsonify({'success': False, 'message': f'Database Error: {str(e)}'}), 500
+            
+        try:
+            from supabase_db import supabase_client
+            supabase_client.table('product_images').delete().eq('product_id', int(p_id)).execute()
+            supabase_client.table('product_variants').delete().eq('product_id', int(p_id)).execute()
+            for idx, img in enumerate(data.get('images', [])):
+                img_id = str(uuid.uuid4().int)[:8]
+                supabase_client.table('product_images').insert({
+                    'id': int(img_id),
+                    'product_id': int(p_id),
+                    'image_url': img,
+                    'display_order': idx
+                }).execute()
+            for idx, var in enumerate(data.get('variants', [])):
+                var_id = str(uuid.uuid4().int)[:8]
+                supabase_client.table('product_variants').insert({
+                    'id': int(var_id),
+                    'product_id': int(p_id),
+                    'variant_name': var.get('name', f'Variant {idx}'),
+                    'price_adjustment': float(var.get('price_adjustment', 0)),
+                    'stock': int(var.get('stock', 0))
+                }).execute()
+        except Exception as e:
+            print(f"Failed to update images/variants natively: {e}")
+            
         touch_catalogue_update()
+        from firebase_db import product_announcer
+        product_announcer.announce('update')
         return jsonify({'success': True, 'message': 'Product updated successfully!'})
         
     elif request.method == 'DELETE':
@@ -1242,8 +1344,14 @@ def api_admin_products():
         if not p_id:
             return jsonify({'success': False, 'message': 'Product ID missing.'}), 400
             
-        db.collection('products').document(p_id).delete()
+        try:
+            db.collection('products').document(p_id).delete()
+        except Exception as e:
+            return jsonify({'success': False, 'message': f'Database Error: {str(e)}'}), 500
+            
         touch_catalogue_update()
+        from firebase_db import product_announcer
+        product_announcer.announce('update')
         return jsonify({'success': True, 'message': 'Product deleted successfully!'})
 
 # DUPLICATE PRODUCT API
@@ -1267,31 +1375,35 @@ def api_admin_duplicate_product():
     all_prods = get_cache('products')
     new_id = str(int(max([float(p['id']) for p in all_prods] or [0])) + 1)
     
-    db.collection('products').document(new_id).set({
-        'category_id': p_dict['category_id'],
-        'subcategory_id': p_dict['subcategory_id'],
-        'name': new_name,
-        'slug': new_slug,
-        'sku': new_sku,
-        'short_description': p_dict['short_description'],
-        'description': p_dict['description'],
-        'price': p_dict['price'],
-        'offer_price': p_dict['offer_price'],
-        'offer_badge': p_dict['offer_badge'],
-        'status': 'draft',
-        'is_featured': p_dict['is_featured'],
-        'is_new_arrival': p_dict['is_new_arrival'],
-        'is_best_seller': p_dict['is_best_seller'],
-        'is_premium': p_dict['is_premium'],
-        'specifications': p_dict['specifications'],
-        'features': p_dict['features'],
-        'images': p_dict['images'],
-        'variants': p_dict['variants'],
-        'display_order': p_dict.get('display_order', 0),
-        'created_at': datetime.utcnow(),
-        'wishlist_count': 0,
-        'cart_count': 0
-    })
+    try:
+        db.collection('products').document(new_id).set({
+            'category_id': int(p_dict['category_id']) if str(p_dict.get('category_id')).isdigit() else p_dict.get('category_id'),
+            'subcategory_id': int(p_dict['subcategory_id']) if str(p_dict.get('subcategory_id')).isdigit() else p_dict.get('subcategory_id'),
+            'name': new_name,
+            'slug': new_slug,
+            'sku': new_sku,
+            'short_description': p_dict.get('short_description'),
+            'description': p_dict.get('description'),
+            'price': p_dict.get('price'),
+            'offer_price': p_dict.get('offer_price'),
+            'offer_badge': p_dict.get('offer_badge'),
+            'status': 'draft',
+            'is_featured': p_dict.get('is_featured', 0),
+            'is_new_arrival': p_dict.get('is_new_arrival', 0),
+            'is_best_seller': p_dict.get('is_best_seller', 0),
+            'is_premium': p_dict.get('is_premium', 0),
+            'specifications': p_dict.get('specifications', {}),
+            'features': p_dict.get('features', []),
+            'images': p_dict.get('images', []),
+            'variants': p_dict.get('variants', []),
+            'display_order': p_dict.get('display_order', 0),
+            'created_at': datetime.utcnow(),
+            'wishlist_count': 0,
+            'cart_count': 0
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'Database Error: {str(e)}'}), 500
+        
     touch_catalogue_update()
     return jsonify({'success': True, 'message': 'Product duplicated as draft successfully!'})
 
@@ -1649,11 +1761,28 @@ def api_admin_reviews():
 # --- GUEST SESSION MIDDLEWARE & DB-BACKED CART / WISHLIST / UPDATE LOG APIS ---
 
 def get_user_cart_id():
+    # First, try to get from the custom persistent cookie
+    from flask import request
+    cookie_id = request.cookies.get('mse_cart_id')
+    if cookie_id:
+        return cookie_id
+    
     if session.get('dealer_logged_in') and session.get('dealer_id'):
         return f"dealer_{session['dealer_id']}"
     if session.get('b2c_mobile'):
         return f"mobile_{session['b2c_mobile']}"
-    return session.get('session_id')
+    
+    if 'session_id' not in session:
+        session['session_id'] = uuid.uuid4().hex
+    return session['session_id']
+
+@app.after_request
+def apply_cart_cookie(response):
+    from flask import request, session
+    if 'session_id' in session and not request.cookies.get('mse_cart_id'):
+        # Set persistent cart cookie (1 year duration)
+        response.set_cookie('mse_cart_id', session['session_id'], max_age=31536000)
+    return response
 
 def merge_guest_cart_to_dealer(guest_session_id, dealer_id):
     dealer_cart_id = f"dealer_{dealer_id}"
@@ -1746,10 +1875,8 @@ def ensure_session_id():
 
 @app.route('/api/updates/check')
 def api_updates_check():
-    update_ref = db.collection('catalogue_updates').document('global').get()
-    if update_ref.exists:
-        return jsonify({'success': True, 'last_updated': update_ref.to_dict().get('last_updated')})
-    return jsonify({'success': False}), 400
+    last_updated = get_last_update_time()
+    return jsonify({'success': True, 'last_updated': last_updated})
 
 @app.route('/api/cart', methods=['GET'])
 def api_get_cart():
@@ -1771,7 +1898,7 @@ def api_get_cart():
                 'price': prod['price'],
                 'offer_price': prod.get('offer_price'),
                 'offer_badge': prod.get('offer_badge'),
-                'image_url': prod['images'][0] if prod.get('images') else '/static/uploads/prod_generic_1.webp'
+                'image_url': prod['images'][0] if prod.get('images') else '/static/uploads/products/prod_generic_1.webp'
             })
     total_amount = sum((item['offer_price'] or item['price']) * item['quantity'] for item in items)
     return jsonify({'success': True, 'items': items, 'total_amount': total_amount, 'count': sum(item['quantity'] for item in items)})
@@ -1919,7 +2046,7 @@ def api_order_place():
         if prod:
             price = prod.get('offer_price') or prod['price']
             subtotal = price * c['quantity']
-            image_url = prod['images'][0] if prod.get('images') else '/static/uploads/prod_generic_1.webp'
+            image_url = prod['images'][0] if prod.get('images') else '/static/uploads/products/prod_generic_1.webp'
             items.append({
                 'product_id': c['product_id'],
                 'product_name': prod['name'],
@@ -1950,10 +2077,24 @@ def api_order_place():
         'total_value': total_val,
         'payment_method': 'UPI / Offline',
         'payment_status': 'Pending',
-        'order_status': 'Pending Payment',
+        'order_status': 'Pending',
         'created_at': datetime.utcnow(),
         'last_updated': datetime.utcnow()
     }
+    
+    # Upsert Customer Record
+    try:
+        db.collection('customers').document(mobile).set({
+            'mobile_number': mobile,
+            'name': name,
+            'email': email,
+            'address': address,
+            'pincode': pincode,
+            'last_active': datetime.utcnow(),
+            'updated_at': datetime.utcnow()
+        }, merge=True)
+    except Exception as e:
+        print(f"Failed to upsert customer record: {e}")
     
     # Save order in database
     db.collection('orders').document(order_id).set(order_doc)
@@ -2057,7 +2198,7 @@ def api_get_wishlist():
                 'price': prod['price'],
                 'offer_price': prod.get('offer_price'),
                 'offer_badge': prod.get('offer_badge'),
-                'image_url': prod['images'][0] if prod.get('images') else '/static/uploads/prod_generic_1.webp',
+                'image_url': prod['images'][0] if prod.get('images') else '/static/uploads/products/prod_generic_1.webp',
                 'avg_rating': prod.get('avg_rating', 4.5),
                 'reviews_count': prod.get('reviews_count', 12)
             })
@@ -2134,7 +2275,7 @@ def api_get_recently_viewed():
                 'price': prod['price'],
                 'offer_price': prod.get('offer_price'),
                 'offer_badge': prod.get('offer_badge'),
-                'image_url': prod['images'][0] if prod.get('images') else '/static/uploads/prod_generic_1.webp',
+                'image_url': prod['images'][0] if prod.get('images') else '/static/uploads/products/prod_generic_1.webp',
                 'avg_rating': prod.get('avg_rating', 4.5),
                 'reviews_count': prod.get('reviews_count', 12)
             })
@@ -2206,7 +2347,7 @@ def category_page(slug):
     enriched_products = []
     for p in paginated_list:
         p_dict = dict(p)
-        p_dict['image_url'] = p_dict['images'][0] if p_dict.get('images') else '/static/uploads/prod_generic_1.webp'
+        p_dict['image_url'] = p_dict['images'][0] if p_dict.get('images') else '/static/uploads/products/prod_generic_1.webp'
         p_dict['category_name'] = category['name']
         p_dict['category_slug'] = category['slug']
         enriched_products.append(p_dict)
@@ -2249,7 +2390,7 @@ def api_products_batch():
     for p in products_cache:
         if str(p['id']) in id_strings:
             p_dict = dict(p)
-            p_dict['image_url'] = p_dict['images'][0] if p_dict.get('images') else '/static/uploads/prod_generic_1.webp'
+            p_dict['image_url'] = p_dict['images'][0] if p_dict.get('images') else '/static/uploads/products/prod_generic_1.webp'
             results.append(p_dict)
             
     # Retain the exact order requested in parameters
@@ -2446,6 +2587,7 @@ def api_submit_testimonial():
 
 @app.route('/profile')
 def user_profile():
+    session['user_role'] = 'customer'
     session_id = session.get('session_id')
     profile_data = {
         'role': session.get('user_role', 'customer'),
@@ -2550,7 +2692,14 @@ def user_profile():
             if b2c_mobile:
                 for doc in db.collection('orders').where('mobile_number', '==', b2c_mobile).stream():
                     o = doc.to_dict()
-                    if o['order_id'] not in [x['order_id'] for x in customer_orders]:
+                    if o.get('order_id', o.get('id')) not in [x.get('order_id', x.get('id')) for x in customer_orders]:
+                        customer_orders.append(o)
+                
+                # Also check if it's an order ID directly
+                doc = db.collection('orders').document(b2c_mobile).get()
+                if doc.exists:
+                    o = doc.to_dict()
+                    if o.get('order_id', o.get('id')) not in [x.get('order_id', x.get('id')) for x in customer_orders]:
                         customer_orders.append(o)
         except Exception as e:
             print(f"Error fetching B2C customer orders: {e}")
@@ -2585,7 +2734,7 @@ def user_profile():
                     'quantity': c['quantity'],
                     'variant_id': c.get('variant_id'),
                     'product_name': prod['name'],
-                    'product_image': prod.get('image_url', '/static/uploads/prod_generic_1.webp'),
+                    'product_image': prod.get('image_url', '/static/uploads/products/prod_generic_1.webp'),
                     'unit_price': prod.get('offer_price') or prod.get('price'),
                     'subtotal': (prod.get('offer_price') or prod.get('price')) * c['quantity']
                 })
@@ -2599,7 +2748,7 @@ def user_profile():
                 customer_wishlist.append({
                     'product_id': w['product_id'],
                     'product_name': prod['name'],
-                    'product_image': prod.get('image_url', '/static/uploads/prod_generic_1.webp'),
+                    'product_image': prod.get('image_url', '/static/uploads/products/prod_generic_1.webp'),
                     'unit_price': prod.get('offer_price') or prod.get('price')
                 })
     except Exception as e:
